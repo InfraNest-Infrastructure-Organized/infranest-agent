@@ -1,6 +1,6 @@
 {
   "source": "Copied from InfraNest backend/tests/Fixtures/masking-corpus.json (InfraNest PR #5875, #5867). Change it there first, then copy it here, keeping two characters written as JSON escapes (xoxb\\u002d, dop\\u005fv1_) so GitHub push protection does not take the invented tokens for real ones; the decoded values are identical. internal/jobs/corpus_test.go runs Mask and MaskLines over it.",
-  "about": "One corpus for both ends of the agent's masking (#5867): the agent masks a line before it leaves the server, InfraNest masks it again on arrival (FindingTicketBody::maskSecrets). Both must turn every `input` into exactly its `expected`, so the two lists of shapes cannot drift apart unseen. The agent repository imports this same file — change it here, then there. Every value is invented; none is a live credential.",
+  "about": "One corpus for both ends of the agent's masking (#5867): the agent masks a line before it leaves the server, InfraNest masks it again on arrival (FindingTicketBody::maskSecrets), and masks process command lines and cron lines the same way on arrival (#6287). Both must turn every `input` into exactly its `expected`, so the two lists of shapes cannot drift apart unseen. The agent repository imports this same file — change it here, then there. Every value is invented; none is a live credential.",
   "marker": "[masked]",
   "lines": [
     { "name": "a sentence about a password is not a password", "input": "FATAL: password authentication failed for user \"backup\"", "expected": "FATAL: password authentication failed for user \"backup\"" },
@@ -8,6 +8,8 @@
     { "name": "an address and a port stay", "input": "listening on 0.0.0.0:6379 and [2001:db8::1]:443", "expected": "listening on 0.0.0.0:6379 and [2001:db8::1]:443" },
     { "name": "a UUID stays", "input": "job 3f2b8c1e-9d4a-4e7b-8a6f-0c1d2e3f4a5b finished", "expected": "job 3f2b8c1e-9d4a-4e7b-8a6f-0c1d2e3f4a5b finished" },
     { "name": "a timestamp stays", "input": "2026-11-01T12:00:00Z backup done in 42s", "expected": "2026-11-01T12:00:00Z backup done in 42s" },
+    { "name": "a long path stays", "input": "/opt/storefront/releases/current/bin/server --port 8080", "expected": "/opt/storefront/releases/current/bin/server --port 8080" },
+    { "name": "a long name without a digit stays", "input": "java -cp app.jar AbstractSingletonProxyFactoryBeanConfiguration", "expected": "java -cp app.jar AbstractSingletonProxyFactoryBeanConfiguration" },
 
     { "name": "password=", "input": "uploading with password=hunter2 now", "expected": "uploading with password=[masked] now" },
     { "name": "passwd:", "input": "passwd: correct-horse-battery", "expected": "passwd: [masked]" },
@@ -18,6 +20,17 @@
     { "name": "access_key=", "input": "access_key=EXAMPLEACCESS", "expected": "access_key=[masked]" },
     { "name": "private_key:", "input": "private_key: EXAMPLEPRIVATE", "expected": "private_key: [masked]" },
     { "name": "token =", "input": "token = ghp_EXAMPLEexampleEXAMPLEexample0000", "expected": "token = [masked]" },
+    { "name": "a command line's --password=", "input": "mysqldump --user=backup --password=hunter2 shop", "expected": "mysqldump --user=backup --password=[masked] shop" },
+    { "name": "PGPASSWORD= in front of a command (#6789)", "input": "PGPASSWORD=hunter2 pg_dump -h db.internal shop", "expected": "PGPASSWORD=[masked] pg_dump -h db.internal shop" },
+    { "name": "MYSQL_PWD= in front of a command", "input": "MYSQL_PWD=hunter2 mysqldump shop", "expected": "MYSQL_PWD=[masked] mysqldump shop" },
+    { "name": "DB_PASS= in front of a command", "input": "DB_PASS=hunter2 php artisan backup:run", "expected": "DB_PASS=[masked] php artisan backup:run" },
+    { "name": "REDIS_PASSWORD= in front of a command", "input": "REDIS_PASSWORD=hunter2 redis-cli ping", "expected": "REDIS_PASSWORD=[masked] redis-cli ping" },
+    { "name": "AWS_SECRET_ACCESS_KEY= in front of a command", "input": "AWS_SECRET_ACCESS_KEY=hunter2 aws s3 cp shop.sql s3://backups/", "expected": "AWS_SECRET_ACCESS_KEY=[masked] aws s3 cp shop.sql s3://backups/" },
+    { "name": "an exported lower-case db_password", "input": "export db_password=hunter2", "expected": "export db_password=[masked]" },
+    { "name": "BYPASS= is not a password", "input": "BYPASS=1 ./deploy.sh", "expected": "BYPASS=1 ./deploy.sh" },
+    { "name": "OLDPWD= is a directory", "input": "OLDPWD=/home/deploy", "expected": "OLDPWD=/home/deploy" },
+    { "name": "a setting named for tokens is not a token", "input": "max_tokens=4096", "expected": "max_tokens=4096" },
+    { "name": "a cron line's connection string", "input": "0 3 * * * pg_dump postgres://backup:s3cret@db.internal/shop > /var/backups/shop.sql", "expected": "0 3 * * * pg_dump postgres://backup:[masked]@db.internal/shop > /var/backups/shop.sql" },
 
     { "name": "GitHub classic token", "input": "using ghp_EXAMPLEexampleEXAMPLEexample0000 for the clone", "expected": "using [masked] for the clone" },
     { "name": "GitHub OAuth token", "input": "gho_EXAMPLEexampleEXAMPLEexample0000 refused", "expected": "[masked] refused" },
