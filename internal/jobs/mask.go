@@ -37,16 +37,36 @@ var secrets = []*regexp.Regexp{
 	regexp.MustCompile(`(://[^\s:/@]*:)[^\s@/]+@`),
 	// An Authorization header's credential.
 	regexp.MustCompile(`(?i)\b((?:authorization|proxy-authorization)\s*:\s*(?:bearer|basic|token)?\s*)\S+`),
-	regexp.MustCompile(`(?i)\b((?:pass(?:word)?|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\s*[:=]\s*)\S+`),
-	// A long unbroken run of key material: 32+ hex, or 40+ base64.
+	// The name may end a `_`-joined one (`DB_PASS=`, `MYSQL_PWD=`, `AWS_SECRET_ACCESS_KEY=`): `\b` alone finds no
+	// boundary inside them, so the usual way to hand a backup its password went through whole (InfraNest #6789).
+	regexp.MustCompile(`(?i)\b((?:[a-z0-9]+_)*(?:pass(?:word)?|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\s*[:=]\s*)\S+`),
+	// An upper-case variable with the word glued on (`PGPASSWORD=`, `CLIENTSECRET=`). Not `PASS` or `PWD`: `BYPASS=1`
+	// and `OLDPWD=/home/deploy` are not secrets.
+	regexp.MustCompile(`\b([A-Z][A-Z0-9]*(?:PASSWORD|PASSWD|SECRET|TOKEN)\s*=\s*)\S+`),
+	// A long unbroken run of key material: 32+ hex, or 40+ base64 — see longRun.
 	regexp.MustCompile(`\b[A-Fa-f0-9]{32,}\b`),
-	regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`),
+	longRun,
+}
+
+// longRun is 40+ base64 characters, masked only with a digit, an upper- and a lower-case letter in it (InfraNest
+// #6287): the mix is what tells key material from a long path, since `/opt/storefront/releases/current/bin/server` is
+// 40+ base64 characters too. Checked in Mask, because Go's regexp has no lookahead; InfraNest's rule has it inline.
+var longRun = regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`)
+
+// mixed reports whether a run holds a digit, an upper-case and a lower-case letter.
+func mixed(s string) bool {
+	return strings.ContainsAny(s, "0123456789") &&
+		strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+		strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyz")
 }
 
 // Mask replaces everything secret-shaped in one line of output.
 func Mask(line string) string {
 	for _, re := range secrets {
 		line = re.ReplaceAllStringFunc(line, func(m string) string {
+			if re == longRun && !mixed(m) {
+				return m
+			}
 			sub := re.FindStringSubmatch(m)
 			if len(sub) > 1 && sub[1] != "" {
 				if strings.HasPrefix(sub[1], "://") {
