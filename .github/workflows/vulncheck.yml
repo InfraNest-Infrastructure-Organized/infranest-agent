@@ -1,0 +1,51 @@
+name: Vulnerabilities
+
+# The agent has no third-party modules, but it ships the Go standard library compiled in, and that has security
+# fixes of its own. Dependabot does not watch it. v0.25.0 went out on Go 1.24 months after 1.24 stopped getting
+# fixes, and nothing said so: "the latest 1.24" was still 1.24.13.
+#
+# govulncheck reports only what the agent's code can reach, so a failure here is worth acting on: a finding that a
+# newer patch release fixes needs a new agent release, and one that no release of this Go line fixes means moving the
+# `go` line in go.mod. Daily, because a flaw is published on no schedule of ours.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '43 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Known flaws the agent can reach
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      # Installed outside the module, so go.mod and go.sum stay empty of it.
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      # Per platform: much of the agent is behind build tags, so a Linux scan says nothing about the Windows binary.
+      - name: Scan
+        run: |
+          failed=0
+          for os in linux windows; do
+            echo "== $os"
+            GOOS=$os "$(go env GOPATH)/bin/govulncheck" ./... || failed=1
+          done
+          if [ "$failed" = 1 ]; then
+            echo "::error::The agent reaches a known flaw. See the scan above for the version that fixes it."
+            exit 1
+          fi

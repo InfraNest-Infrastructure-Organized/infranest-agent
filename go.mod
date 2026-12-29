@@ -1,3 +1,3 @@
 module github.com/InfraNest-Infrastructure-Organized/infranest-agent
 
-go 1.24
+go 1.27
